@@ -8,7 +8,8 @@ app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # កំណត់ទំហ�
 UPLOAD_FOLDER = "/tmp/uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-api_key = os.environ.get("GEMINI_API_KEY")
+api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+
 client = genai.Client(api_key=api_key) if api_key else None
 
 HTML_PAGE = """
