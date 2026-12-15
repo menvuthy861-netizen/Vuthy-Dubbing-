@@ -210,15 +210,7 @@ def index():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vuthy Dubbing - CN to KH</title>
-  <style>
-    body { font-family: sans-serif; max-width: 700px; margin: 24px auto; padding: 0 16px; }
-    textarea { width: 100%; height: 120px; padding: 10px; font-size: 16px; }
-    button { padding: 10px 18px; font-size: 16px; margin-top: 10px; cursor: pointer; }
-    pre { background: #f4f4f4; padding: 12px; white-space: pre-wrap; }
-  </style>
-</head>
+  
 <body>
   <h2>បកប្រែអត្ថបទ / ស្គ្រីប ចិន ទៅ ខ្មែរ</h2>
   <textarea id="cnText" placeholder="បញ្ចូលអត្ថបទភាសាចិននៅទីនេះ..."></textarea><br>
