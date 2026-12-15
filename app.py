@@ -210,23 +210,17 @@ def index():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
+  body
   
-<body>
-  <h2>បកប្រែអត្ថបទ / ស្គ្រីប ចិន ទៅ ខ្មែរ</h2>
-  <textarea id="cnText" placeholder="បញ្ចូលអត្ថបទភាសាចិននៅទីនេះ..."></textarea><br>
-  <button onclick="translateText()">បកប្រែទៅជាភាសាខ្មែរ</button>
-  <h3>លទ្ធផលភាសាខ្មែរ៖</h3>
-  <pre id="result">រង់ចាំការបកប្រែ...</pre>
+  
 
-  <script>
-    async function translateText() {
-      const text = document.getElementById("cnText").value.trim();
-      const resBox = document.getElementById("result");
-      if (!text) return;
-      resBox.textContent = "កំពុងបកប្រែ...";
-      const r = await fetch("/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+  
+      
+      
+    
+  
+        
+        
         body: JSON.stringify({ text })
       });
       const data = await r.json();
