@@ -210,7 +210,7 @@ def index():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
-  body
+  
   
   
 
@@ -221,15 +221,14 @@ if __name__ == "__main__":
   
         
         
-        body: JSON.stringify({ text })
-      });
-      const data = await r.json();
-      resBox.textContent = data.khmer || data.error || "មានបញ្ហា";
-    }
-  </script>
-</body>
-</html>
-"""
+  
+      
+      
+     
+    
+  
+
+
 
 @app.get("/")
 def home():
