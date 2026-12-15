@@ -65,7 +65,7 @@ def translate():
         "for voiceover/dubbing. Return only the Khmer translation:\n\n" + text
     )
     response = client.models.generate_content(
-        model="gemini-3.5-flash-lite"
+        model="gemini-3.5-flash-lite",
   contents=prompt,
     )
     return jsonify({"khmer": response.text})
