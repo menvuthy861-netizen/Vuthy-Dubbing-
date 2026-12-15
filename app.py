@@ -11,6 +11,7 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
 
 client = genai.Client(api_key=api_key) if api_key else None
+print("DEBUG GEMINI_API_KEY len:", len(api_key or ""), "client_ok:", bool(client))
 
 HTML_PAGE = """
 <!DOCTYPE html>
