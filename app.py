@@ -191,7 +191,7 @@ def translate_cn_to_kh(text: str) -> str:
         f"{text}"
     )
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt,
     )
     return (response.text or "").strip()
@@ -207,7 +207,7 @@ def transcribe_and_translate_video(video_path: str) -> str:
             "ផ្ដល់តែអត្ថបទភាសាខ្មែរស្អាត អានងាយស្រួល ដោយមិនបាច់បន្ថែមពាក្យអធិប្បាយក្រៅសាច់រឿងទេ។"
         )
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=[uploaded_file, prompt],
         )
         return (response.text or "").strip()
