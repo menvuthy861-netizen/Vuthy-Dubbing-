@@ -1,387 +1,320 @@
 import os
 import re
-import os
-import subprocess
+import time
+import glob
 import uuid
-from flask import Flask, request, render_template_string, jsonify, send_from_directory
+import shutil
+import asyncio
+import threading
+import subprocess
+from flask import Flask, request, render_template, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
 from google import genai
 import edge_tts
 from gtts import gTTS
-import asyncio
+
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 250 * 1024 * 1024
 
 UPLOAD_FOLDER = "/tmp/uploads"
 OUTPUT_FOLDER = "/tmp/outputs"
+WORK_FOLDER = "/tmp/work"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+os.makedirs(WORK_FOLDER, exist_ok=True)
 
-api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-client = genai.Client(api_key=api_key) if api_key else None
-print("DEBUG GEMINI_API_KEY len:", len(api_key))
+JOBS = {}
 
-VOICE_MAP = {
-    "female_natural": "km-KM-PisethNeural",   # Fallback / natural voice
-    "male_natural": "km-KM-SreymomNeural",
-}
-
-HTML_PAGE = """
-<!DOCTYPE html>
-<html lang="km">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vuthy Dubbing - CN to KH</title>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      background: #faf8f2;
-      color: #1f1f1f;
-      margin: 0;
-      padding: 16px;
-    }
-    .container {
-      max-width: 680px;
-      margin: 0 auto;
-    }
-    .card {
-      background: #ffffff;
-      border: 1px solid #e0ddd5;
-      border-radius: 10px;
-      padding: 16px;
-      margin-bottom: 16px;
-    }
-    h2 {
-      margin-top: 0;
-      font-size: 20px;
-    }
-    label {
-      display: block;
-      font-weight: bold;
-      margin-top: 12px;
-      margin-bottom: 6px;
-    }
-    textarea, select, input[type="file"] {
-      width: 100%;
-      box-sizing: border-box;
-      padding: 10px;
-      border: 1px solid #bdbdbd;
-      border-radius: 6px;
-      font-size: 15px;
-      background: #fff;
-    }
-    textarea {
-      min-height: 120px;
-    }
-    button {
-      margin-top: 14px;
-      padding: 10px 16px;
-      font-size: 15px;
-      font-weight: bold;
-      border: 1px solid #888;
-      border-radius: 6px;
-      background: #ececec;
-      cursor: pointer;
-    }
-    .result-box {
-      margin-top: 12px;
-      padding: 12px;
-      background: #f1f1f1;
-      border-radius: 6px;
-      white-space: pre-wrap;
-      line-height: 1.6;
-    }
-    .info-box {
-      margin-top: 12px;
-      padding: 12px;
-      background: #eef6ee;
-      border: 1px solid #b7dfb7;
-      border-radius: 6px;
-      line-height: 1.6;
-    }
-    .error-box {
-      margin-top: 12px;
-      padding: 12px;
-      background: #fdecec;
-      border: 1px solid #f0b2b2;
-      border-radius: 6px;
-      color: #9b1c1c;
-    }
-    .media-links {
-      margin-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="card">
-      <h2>បកប្រែអត្ថបទ / ស្គ្រីប ចិន ទៅ ខ្មែរ</h2>
-      <form method="POST" action="/">
-        <input type="hidden" name="action" value="translate_text" />
-        <textarea name="cn_text" placeholder="បញ្ចូលអត្ថបទភាសាចិននៅទីនេះ...">{{ cn_text }}</textarea>
-        <button type="submit">បកប្រែទៅជាភាសាខ្មែរ</button>
-      </form>
-      <h3>លទ្ធផលភាសាខ្មែរ៖</h3>
-      <div class="result-box">{{ kh_result }}</div>
-    </div>
-
-    <div class="card">
-      <h2>បញ្ចូលវីដេអូចិន និងបង្កើតសំឡេង + អក្សរខ្មែរ</h2>
-      <form method="POST" action="/" enctype="multipart/form-data">
-        <input type="hidden" name="action" value="prepare_video" />
-
-        <label for="video_file">ជ្រើសរើសវីដេអូ (MP4, MOV, MKV...)</label>
-        <input id="video_file" type="file" name="video_file" accept="video/*" />
-
-        <label for="voice_choice">ជ្រើសរើសសំឡេងខ្មែរ</label>
-        <select id="voice_choice" name="voice_choice">
-          <option value="female_natural" {% if voice_choice == "female_natural" %}selected{% endif %}>សំឡេងធម្មជាតិ (ស្រី)</option>
-          <option value="male_natural" {% if voice_choice == "male_natural" %}selected{% endif %}>សំឡេងធម្មជាតិ (ប្រុស)</option>
-        </select>
-
-        <label for="bg_volume">កម្រិតសំឡេងផ្ទៃក្រោយ (សំឡេងដើម 0%)</label>
-        <select id="bg_volume" name="bg_volume">
-          {% for pct in [0, 20, 40, 60] %}
-            <option value="{{ pct }}" {% if bg_volume == pct %}selected{% endif %}>{{ pct }}%</option>
-          {% endfor %}
-        </select>
-
-        <button type="submit">ដំណើរការបកប្រែអក្សរ និងសំឡេងខ្មែរ</button>
-      </form>
-
-      {% if video_error %}
-        <div class="error-box">{{ video_error }}</div>
-      {% endif %}
-
-      {% if video_summary %}
-        <div class="info-box">{{ video_summary }}</div>
-      {% endif %}
-
-      {% if kh_subtitles %}
-        <h3>អក្សរខ្មែរ (Subtitles / Script)៖</h3>
-        <div class="result-box">{{ kh_subtitles }}</div>
-      {% endif %}
-
-      {% if audio_file or video_out_file %}
-        <div class="media-links">
-          {% if audio_file %}
-            <a href="/outputs/{{ audio_file }}" download>ទាញយកសំឡេងខ្មែរ (MP3)</a>
-          {% endif %}
-          {% if video_out_file %}
-            <a href="/outputs/{{ video_out_file }}" download>ទាញយកវីដេអូដែលបានបញ្ចូលសំឡេងខ្មែរ (MP4)</a>
-          {% endif %}
-        </div>
-      {% endif %}
-    </div>
-  </div>
-</body>
-</html>
-"""
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else genai.Client()
 
 
-def translate_cn_to_kh(text: str) -> str:
-    if not client:
-        return "មិនទាន់បានកំណត់ GEMINI_API_KEY នៅឡើយទេ។"
+@app.errorhandler(413)
+def file_too_large(e):
+    return jsonify({"error": "ទំហំវីដេអូធំពេក (លើសពី 250MB)។ សូមជ្រើសរើសវីដេអូដែលតូចជាងនេះ។"}), 413
+
+
+def clean_khmer_text(text: str) -> str:
+    if not text:
+        return ""
+    prefixes = [
+        r"^មិនអីទេ[៖:,\s]*",
+        r"^បាទ[៖:,\s]*",
+        r"^ចាស[៖:,\s]*",
+        r"^នេះជាការបកប្រែ.*?[៖:\n]",
+        r"^ខាងក្រោមនេះគឺជា.*?[៖:\n]",
+        r"^Here is.*?[:\n]",
+    ]
+    cleaned = text.strip()
+    for p in prefixes:
+        cleaned = re.sub(p, "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
+
+    cleaned = re.sub(r"[^\u1780-\u17FF0-9\s.,!?៖។៕ៗ«»\"'()\-]", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def generate_khmer_script_with_retry(audio_or_video_path: str) -> str:
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash"]
     prompt = (
-        "បកប្រែអត្ថបទភាសាចិនខាងក្រោមទៅជាភាសាខ្មែរធម្មជាតិ សម្រាប់ការបញ្ចូលសំឡេង/វីដេអូ "
-        "ដោយរក្សាអត្ថន័យច្បាស់លាស់ និងផ្ដល់តែអត្ថបទខ្មែរប៉ុណ្ណោះ៖\n\n"
-        f"{text}"
+        "សូមស្តាប់ការសន្ទនាក្នុងវីដេអូនេះ ហើយបកប្រែជាភាសាខ្មែរសម្រាប់អានបញ្ចូលសំឡេងរឿង។ "
+        "លក្ខខណ្ឌតឹងរ៉ឹង៖ "
+        "១. សរសេរតែអត្ថបទបកប្រែភាសាខ្មែរសុទ្ធប៉ុណ្ណោះ។ "
+        "២. ហាមដាក់ឃ្លានាំមុខ ឬឃ្លាបញ្ចប់ (ដូចជា មិនអីទេ, នេះជាការបកប្រែ...) ជាដាច់ខាត។ "
+        "៣. ហាមដាក់អក្សរចិន អក្សរអង់គ្លេស ឬសញ្ញា * # ក្នុងអត្ថបទ។ "
+        "៤. ប្រើពាក្យពេចន៍ធម្មជាតិ ងាយស្តាប់ ដូចអ្នកបញ្ចូលសំឡេងរឿងភាគខ្មែរ។"
     )
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-    )
-    return (response.text or "").strip()
 
-
-def transcribe_and_translate_video(video_path: str) -> str:
-    if not client:
-        raise RuntimeError("មិនទាន់បានកំណត់ GEMINI_API_KEY នៅឡើយទេ។")
-    uploaded_file = client.files.upload(file=video_path)
+    last_error = None
+    uploaded_file = None
     try:
-        prompt = (
-            "សូមស្ដាប់សំឡេងភាសាចិនពីវីដេអូនេះ រួចបកប្រែជាភាសាខ្មែរធម្មជាតិសម្រាប់ធ្វើជាអក្សររត់/ស្គ្រីបវីដេអូ។ "
-            "ផ្ដល់តែអត្ថបទភាសាខ្មែរស្អាត អានងាយស្រួល ដោយមិនបាច់បន្ថែមពាក្យអធិប្បាយក្រៅសាច់រឿងទេ។"
+        uploaded_file = client.files.upload(file=audio_or_video_path)
+        for _ in range(20):
+            file_info = client.files.get(name=uploaded_file.name)
+            state_raw = getattr(file_info, "state", "")
+            state_str = getattr(state_raw, "name", str(state_raw)).upper()
+            if "ACTIVE" in state_str:
+                break
+            if "FAILED" in state_str:
+                raise RuntimeError("Gemini មិនអាចអានឯកសារវីដេអូផ្នែកនេះបានទេ។")
+            time.sleep(1)
+
+        for model_name in models_to_try:
+            for attempt in range(3):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=[uploaded_file, prompt],
+                    )
+                    raw_text = getattr(response, "text", None) or ""
+                    return clean_khmer_text(raw_text)
+                except Exception as e:
+                    last_error = e
+                    err_str = str(e)
+                    if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
+                        time.sleep(2 * (attempt + 1))
+                        continue
+                    else:
+                        break
+        raise last_error or RuntimeError("មិនអាចបកប្រែបានទេ")
+    finally:
+        if uploaded_file:
+            try:
+                client.files.delete(name=uploaded_file.name)
+            except Exception:
+                pass
+
+
+async def _edge_tts_save(text: str, voice: str, out_mp3: str):
+    communicate = edge_tts.Communicate(text, voice)
+    await communicate.save(out_mp3)
+
+
+def synthesize_khmer_voice(text: str, voice_choice: str, out_mp3: str):
+    if not text.strip():
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "1", out_mp3],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=[uploaded_file, prompt],
-        )
-        return (response.text or "").strip()
+        return
+
+    voice_map = {
+        "female": "km-KH-SreymomNeural",
+        "male": "km-KH-PisethNeural",
+    }
+    selected_voice = voice_map.get(voice_choice, "km-KH-SreymomNeural")
+
+    try:
+        asyncio.run(_edge_tts_save(text, selected_voice, out_mp3))
+    except Exception:
+        tts = gTTS(text=text, lang="km")
+        tts.save(out_mp3)
+
+
+def get_media_duration(file_path: str) -> float:
+    cmd = [
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", file_path
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        return float(res.stdout.strip())
+    except Exception:
+        return 0.0
+
+
+def process_video_job(job_id: str, input_path: str, voice_choice: str, orig_volume: float):
+    job_work_dir = os.path.join(WORK_FOLDER, job_id)
+    os.makedirs(job_work_dir, exist_ok=True)
+    output_filename = f"khmer_dubbed_{job_id}.mp4"
+    final_output_path = os.path.join(OUTPUT_FOLDER, output_filename)
+
+    try:
+        JOBS[job_id]["status"] = "processing"
+        JOBS[job_id]["progress"] = 5
+        JOBS[job_id]["message"] = "កំពុងពិនិត្យ និងបំបែកវីដេអូជាផ្នែកខ្លីៗ..."
+
+        chunk_pattern = os.path.join(job_work_dir, "chunk_%03d.mp4")
+        split_cmd = [
+            "ffmpeg", "-y", "-i", input_path,
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+            "-c:a", "aac", "-b:a", "128k",
+            "-f", "segment", "-segment_time", "120", "-reset_timestamps", "1",
+            chunk_pattern
+        ]
+        split_res = subprocess.run(split_cmd, capture_output=True, text=True)
+        if split_res.returncode != 0:
+            raise RuntimeError("មិនអាចអាន ឬកាត់វីដេអូនេះបានទេ។ សូមសាកល្បងវីដេអូ MP4 ផ្សេង។")
+
+        chunks = sorted(glob.glob(os.path.join(job_work_dir, "chunk_*.mp4")))
+        total_chunks = len(chunks)
+        if total_chunks == 0:
+            raise RuntimeError("រកមិនឃើញផ្នែកវីដេអូបន្ទាប់ពីកាត់ទេ។")
+
+        dubbed_chunks = []
+        full_khmer_transcript = []
+
+        for idx, chunk_path in enumerate(chunks):
+            base_pct = 10 + int((idx / total_chunks) * 75)
+            JOBS[job_id]["progress"] = base_pct
+            JOBS[job_id]["message"] = f"កំពុងបកប្រែផ្នែកទី {idx + 1}/{total_chunks} ទៅជាភាសាខ្មែរ..."
+
+            khmer_text = generate_khmer_script_with_retry(chunk_path)
+            if khmer_text:
+                full_khmer_transcript.append(khmer_text)
+
+            JOBS[job_id]["progress"] = base_pct + max(1, int(35 / total_chunks))
+            JOBS[job_id]["message"] = f"កំពុងបង្កើតសំឡេងខ្មែរផ្នែកទី {idx + 1}/{total_chunks}..."
+
+            tts_path = os.path.join(job_work_dir, f"tts_{idx:03d}.mp3")
+            synthesize_khmer_voice(khmer_text, voice_choice, tts_path)
+
+            vid_dur = get_media_duration(chunk_path)
+            tts_dur = get_media_duration(tts_path)
+            dubbed_chunk_path = os.path.join(job_work_dir, f"dubbed_{idx:03d}.mp4")
+
+            atempo_filter = "anull"
+            if vid_dur > 0 and tts_dur > vid_dur * 1.05:
+                speed = min(tts_dur / vid_dur, 1.35)
+                atempo_filter = f"atempo={speed:.2f}"
+
+            mix_cmd = [
+                "ffmpeg", "-y",
+                "-i", chunk_path,
+                "-i", tts_path,
+                "-filter_complex",
+                f"[0:a]volume={orig_volume}[orig];[1:a]{atempo_filter},volume=1.3[dub];[orig][dub]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                "-map", "0:v", "-map", "[aout]",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                dubbed_chunk_path
+            ]
+            mix_res = subprocess.run(mix_cmd, capture_output=True, text=True)
+            if mix_res.returncode != 0:
+                fallback_cmd = [
+                    "ffmpeg", "-y", "-i", chunk_path, "-i", tts_path,
+                    "-map", "0:v", "-map", "1:a",
+                    "-c:v", "copy", "-c:a", "aac", "-shortest",
+                    dubbed_chunk_path
+                ]
+                subprocess.run(fallback_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            dubbed_chunks.append(dubbed_chunk_path)
+
+        JOBS[job_id]["progress"] = 90
+        JOBS[job_id]["message"] = "កំពុងផ្គុំវីដេអូ និងសំឡេងខ្មែរចូលគ្នា..."
+
+        concat_list_path = os.path.join(job_work_dir, "concat.txt")
+        with open(concat_list_path, "w", encoding="utf-8") as f:
+            for dc in dubbed_chunks:
+                safe_dc = dc.replace("'", "'\\''")
+                f.write(f"file '{safe_dc}'\n")
+
+        concat_cmd = [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+            "-i", concat_list_path,
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+            "-c:a", "aac", "-b:a", "128k",
+            final_output_path
+        ]
+        subprocess.run(concat_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        JOBS[job_id]["progress"] = 100
+        JOBS[job_id]["status"] = "completed"
+        JOBS[job_id]["message"] = "បញ្ចូលសំឡេងខ្មែររួចរាល់ 100%!"
+        JOBS[job_id]["video_url"] = f"/outputs/{output_filename}"
+        JOBS[job_id]["transcript"] = "\n\n".join(full_khmer_transcript)
+
+    except Exception as e:
+        JOBS[job_id]["status"] = "error"
+        JOBS[job_id]["message"] = f"មានបញ្ហាក្នុងពេលដំណើរការ៖ {str(e)}"
     finally:
         try:
-            client.files.delete(name=uploaded_file.name)
+            if os.path.exists(input_path):
+                os.remove(input_path)
+            shutil.rmtree(job_work_dir, ignore_errors=True)
         except Exception:
             pass
 
 
-async def _generate_kh_tts(text: str, voice_name: str, out_mp3: str):
-        clean_text = re.sub(r"\s+", " ", (text or "")).strip()
-        if not clean_text:
-            clean_text = "គ្មានអត្ថបទសម្រាប់អានទេ។"
-
-        chosen_voice = (voice_name or "").strip()
-        if chosen_voice not in ("km-KH-SreymomNeural", "km-KH-PisethNeural"):
-            chosen_voice = "km-KH-SreymomNeural"
-
-        try:
-            communicate = edge_tts.Communicate(clean_text, chosen_voice)
-            await communicate.save(out_mp3)
-            return out_mp3
-        except Exception as e:
-            print("EDGE_TTS_FALLBACK_TO_GTTS:", e)
-            try:
-                tts = gTTS(text=clean_text, lang="km")
-                tts.save(out_mp3)
-                return out_mp3
-            except Exception as gtts_err:
-                print("GTTS_ERROR:", gtts_err)
-                raise
-                
-   
-        
- 
-    
-
- 
-        
-       
-              
-
-def generate_kh_voice(kh_text: str, voice_choice: str, out_mp3: str) -> None:
-    voice_name = VOICE_MAP.get(voice_choice, "km-KM-PisethNeural")
-    asyncio.run(_generate_kh_tts(kh_text, voice_name, out_mp3))
-
-
-def mix_audio_and_video(input_video: str, kh_mp3: str, bg_volume_pct: int, out_mp4: str) -> bool:
-    bg_factor = max(0.0, min(1.0, bg_volume_pct / 100.0))
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i", input_video,
-        "-i", kh_mp3,
-        "-filter_complex",
-        f"[0:a]volume={bg_factor}[bg];[1:a]volume=1.0[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-        "-map", "0:v:0",
-        "-map", "[aout]",
-        "-c:v", "copy",
-        "-c:a", "aac",
-        "-b:a", "128k",
-        out_mp4,
-    ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    return res.returncode == 0 and os.path.exists(out_mp4)
-
-
-@app.route("/", methods=["GET", "POST"])
+@app.route("/")
 def index():
-    cn_text = ""
-    kh_result = ""
-    kh_subtitles = ""
-    voice_choice = "female_natural"
-    bg_volume = 20
-    video_summary = ""
-    video_error = ""
-    audio_file = ""
-    video_out_file = ""
+    return render_template("index.html")
 
-    if request.method == "POST":
-        action = request.form.get("action", "")
-        voice_choice = request.form.get("voice_choice", "female_natural")
-        try:
-            bg_volume = int(request.form.get("bg_volume", "20"))
-        except ValueError:
-            bg_volume = 20
 
-        if action == "translate_text":
-            cn_text = (request.form.get("cn_text") or "").strip()
-            if cn_text:
-                kh_result = translate_cn_to_kh(cn_text)
+@app.route("/start-dubbing", methods=["POST"])
+def start_dubbing():
+    if "video" not in request.files:
+        return jsonify({"error": "សូមជ្រើសរើសឯកសារវីដេអូជាមុនសិន"}), 400
 
-        elif action == "prepare_video":
-            uploaded = request.files.get("video_file")
-            if not uploaded or not uploaded.filename:
-                video_error = "សូមជ្រើសរើសឯកសារវីដេអូជាមុនសិន។"
-            else:
-                job_id = uuid.uuid4().hex[:8]
-                safe_name = secure_filename(uploaded.filename) or "video.mp4"
-                save_path = os.path.join(UPLOAD_FOLDER, f"{job_id}_{safe_name}")
-                uploaded.save(save_path)
-                file_size_mb = os.path.getsize(save_path) / (1024 * 1024)
+    file = request.files["video"]
+    if not file or file.filename == "":
+        return jsonify({"error": "មិនទាន់បានជ្រើសរើសឯកសារវីដេអូទេ"}), 400
 
-                try:
-                    kh_subtitles = transcribe_and_translate_video(save_path)
-                    mp3_name = f"{job_id}_kh_voice.mp3"
-                    mp3_path = os.path.join(OUTPUT_FOLDER, mp3_name)
-                    generate_kh_voice(kh_subtitles, voice_choice, mp3_path)
-                    audio_file = mp3_name
+    voice_choice = request.form.get("voice", "female")
+    try:
+        orig_volume = float(request.form.get("orig_volume", "0.0"))
+    except ValueError:
+        orig_volume = 0.0
 
-                    mp4_name = f"{job_id}_kh_dubbed.mp4"
-                    mp4_path = os.path.join(OUTPUT_FOLDER, mp4_name)
-                    mixed_ok = mix_audio_and_video(save_path, mp3_path, bg_volume, mp4_path)
-                    if mixed_ok:
-                        video_out_file = mp4_name
+    job_id = str(uuid.uuid4())[:8]
+    safe_name = secure_filename(file.filename) or f"video_{job_id}.mp4"
+    input_path = os.path.join(UPLOAD_FOLDER, f"{job_id}_{safe_name}")
+    file.save(input_path)
 
-                    voice_label = "សំឡេងធម្មជាតិ (ស្រី)" if voice_choice == "female_natural" else "សំឡេងធម្មជាតិ (ប្រុស)"
-                    video_summary = (
-                        f"បានទទួលវីដេអូ៖ {safe_name} ({file_size_mb:.2f} MB)\n"
-                        f"ភាសាដើម៖ Chinese -> ភាសាគោលដៅ៖ Khmer\n"
-                        f"សំឡេងដែលបានជ្រើស៖ {voice_label}\n"
-                        f"កម្រិតសំឡេងផ្ទៃក្រោយ៖ {bg_volume}% (សំឡេងដើម 0%)\n"
-                        f"ស្ថានភាព៖ {'បានបង្កើតអក្សរខ្មែរ សំឡេង និងវីដេអូរួចរាល់!' if mixed_ok else 'បានបង្កើតអក្សរខ្មែរ និងសំឡេង MP3 រួចរាល់ (មិនមាន ffmpeg សម្រាប់ផ្គុំ MP4)។'}"
-                    )
-                except Exception as exc:
-                    video_error = f"មានបញ្ហាក្នុងពេលដំណើរការ៖ {exc}"
+    JOBS[job_id] = {
+        "status": "queued",
+        "progress": 1,
+        "message": "កំពុងចាប់ផ្តើមដំណើរការ...",
+        "video_url": None,
+        "transcript": "",
+    }
 
-    return render_template_string(
-        HTML_PAGE,
-        cn_text=cn_text,
-        kh_result=kh_result,
-        kh_subtitles=kh_subtitles,
-        voice_choice=voice_choice,
-        bg_volume=bg_volume,
-        video_summary=video_summary,
-        video_error=video_error,
-        audio_file=audio_file,
-        video_out_file=video_out_file,
+    thread = threading.Thread(
+        target=process_video_job,
+        args=(job_id, input_path, voice_choice, orig_volume),
+        daemon=True,
     )
+    thread.start()
+
+    return jsonify({"job_id": job_id})
 
 
-@app.get("/outputs/<path:filename>")
-def download_output(filename: str):
-    return send_from_directory(OUTPUT_FOLDER, filename, as_attachment=True)
+@app.route("/status/<job_id>")
+def job_status(job_id):
+    job = JOBS.get(job_id)
+    if not job:
+        return jsonify({"status": "error", "message": "រកមិនឃើញការងារនេះទេ"}), 404
+    return jsonify(job)
 
 
-@app.get("/")
-def home():
-    return index()
-
-
-@app.post("/translate")
-def translate():
-    if not client:
-        return jsonify({"error": "រកមិនឃើញ GEMINI_API_KEY"}), 500
-    data = request.get_json(silent=True) or {}
-    text = (data.get("text") or "").strip()
-    if not text:
-        return jsonify({"error": "សូមបញ្ចូលអត្ថបទ"}), 400
-    prompt = (
-        "Translate the following Chinese text to natural Khmer "
-        "for voiceover/dubbing. Return only the Khmer translation:\n\n"
-        f"{text}"
-    )
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt,
-    )
-    return jsonify({"khmer": (response.text or "").strip()})
+@app.route("/outputs/<filename>")
+def serve_output(filename):
+    return send_from_directory(OUTPUT_FOLDER, filename)
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
-  
+    
