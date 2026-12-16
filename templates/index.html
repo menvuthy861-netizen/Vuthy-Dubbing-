@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>កម្មវិធីបកប្រែ និងបញ្ចូលសំឡេងខ្មែរ AI</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Kantumruy Pro', 'Khmer OS Battambang', sans-serif; }
+    body {
+      margin: 0; padding: 16px;
+      background: #0f172a; color: #f8fafc;
+      display: flex; justify-content: center;
+    }
+    .container {
+      width: 100%; max-width: 540px;
+      background: #1e293b; border-radius: 16px;
+      padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+      border: 1px solid #334155;
+    }
+    h1 { font-size: 20px; margin: 0 0 6px; color: #38bdf8; text-align: center; }
+    p.subtitle { font-size: 13px; color: #94a3b8; text-align: center; margin: 0 0 18px; }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: #e2e8f0; font-weight: 600; }
+    input[type="file"], select {
+      width: 100%; padding: 12px; border-radius: 10px;
+      background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+      font-size: 14px;
+    }
+    .btn {
+      width: 100%; padding: 14px; border: none; border-radius: 12px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+      transition: 0.2s; display: inline-block; text-align: center; text-decoration: none;
+    }
+    .btn-primary { background: linear-gradient(135deg, #2563eb, #06b6d4); color: #fff; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-success { background: #16a34a; color: #fff; margin-top: 10px; }
+    .btn-secondary { background: #334155; color: #e2e8f0; margin-top: 8px; }
+
+    .progress-box {
+      display: none; margin-top: 18px; padding: 14px;
+      background: #0f172a; border-radius: 12px; border: 1px solid #334155;
+    }
+    .progress-header {
+      display: flex; justify-content: space-between;
+      font-size: 14px; margin-bottom: 8px; font-weight: 600;
+    }
+    .progress-track {
+      width: 100%; height: 14px; background: #334155;
+      border-radius: 999px; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #3b82f6, #10b981);
+      transition: width 0.4s ease;
+    }
+    .status-text { font-size: 13px; color: #cbd5e1; margin-top: 8px; }
+
+    .preview-box {
+      display: none; margin-top: 18px; padding: 14px;
+      background: #0f172a; border-radius: 12px; border: 1px solid #38bdf8;
+    }
+    video {
+      width: 100%; border-radius: 10px; background: #000;
+      max-height: 360px; margin-top: 8px;
+    }
+    textarea {
+      width: 100%; height: 110px; margin-top: 10px; padding: 10px;
+      border-radius: 8px; background: #1e293b; color: #f1f5f9;
+      border: 1px solid #475569; font-size: 13px;
+    }
+    .error-box {
+      display: none; margin-top: 14px; padding: 12px;
+      background: rgba(220, 38, 38, 0.2); border: 1px solid #ef4444;
+      color: #fca5a5; border-radius: 10px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>បញ្ចូលវីដេអូចិន និងបង្កើតសំឡេងខ្មែរ</h1>
+    <p class="subtitle">គាំទ្រវីដេអូវែងរហូតដល់ 15 នាទី • បកប្រែស្វ័យប្រវត្តិ និងមើលសាកល្បងមុនទាញយក</p>
+
+    <form id="dubForm">
+      <div class="form-group">
+        <label>១. ជ្រើសរើសវីដេអូ (MP4, MOV, MKV...)</label>
+        <input type="file" id="videoInput" name="video" accept="video/*" required />
+      </div>
+
+      <div class="form-group">
+        <label>២. ជ្រើសរើសសំឡេងខ្មែរ</label>
+        <select id="voiceInput" name="voice">
+          <option value="female">សំឡេងធម្មជាតិ (ស្រី - ស្រីមុំ)</option>
+          <option value="male">សំឡេងធម្មជាតិ (ប្រុស - ពិសិដ្ឋ)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>៣. កម្រិតសំឡេងដើម / ផ្ទៃក្រោយ</label>
+        <select id="volumeInput" name="orig_volume">
+          <option value="0.0">0% (បិទសំឡេងដើមទាំងស្រុង)</option>
+          <option value="0.15">15% (ទុកភ្លេងផ្ទៃក្រោយតិចៗ)</option>
+          <option value="0.30">30% (ឮភ្លេងផ្ទៃក្រោយល្មម)</option>
+        </select>
+      </div>
+
+      <button type="submit" id="submitBtn" class="btn btn-primary">
+        ចាប់ផ្តើមបកប្រែ និងបញ្ចូលសំឡេងខ្មែរ
+      </button>
+    </form>
+
+    <div id="errorBox" class="error-box"></div>
+
+    <div id="progressBox" class="progress-box">
+      <div class="progress-header">
+        <span>កំពុងដំណើរការ...</span>
+        <span id="progressPercent">0%</span>
+      </div>
+      <div class="progress-track">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+      <div id="statusText" class="status-text">កំពុងរៀបចំឯកសារ...</div>
+    </div>
+
+    <div id="previewBox" class="preview-box">
+      <label>មើលវីដេអូសាកល្បង (ពិនិត្យសំឡេងមុនទាញយក)</label>
+      <video id="resultVideo" controls playsinline></video>
+
+      <label style="margin-top: 12px;">អត្ថបទបកប្រែខ្មែរ៖</label>
+      <textarea id="transcriptText" readonly></textarea>
+
+      <a id="downloadBtn" href="#" download class="btn btn-success">
+        ពេញចិត្តហើយ — ទាញយកវីដេអូ (Download MP4)
+      </a>
+      <button type="button" id="retryBtn" class="btn btn-secondary">
+        មិនទាន់ពេញចិត្ត — កែសម្រួល / ធ្វើម្តងទៀត
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("dubForm");
+    const submitBtn = document.getElementById("submitBtn");
+    const progressBox = document.getElementById("progressBox");
+    const progressFill = document.getElementById("progressFill");
+    const progressPercent = document.getElementById("progressPercent");
+    const statusText = document.getElementById("statusText");
+    const previewBox = document.getElementById("previewBox");
+    const resultVideo = document.getElementById("resultVideo");
+    const transcriptText = document.getElementById("transcriptText");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const retryBtn = document.getElementById("retryBtn");
+    const errorBox = document.getElementById("errorBox");
+
+    let pollTimer = null;
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.style.display = "none";
+      previewBox.style.display = "none";
+      progressBox.style.display = "block";
+      submitBtn.disabled = true;
+
+      progressFill.style.width = "3%";
+      progressPercent.textContent = "3%";
+      statusText.textContent = "កំពុងបញ្ជូនវីដេអូទៅកាន់ Server...";
+
+      const formData = new FormData(form);
+
+      try {
+        const res = await fetch("/start-dubbing", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "បញ្ជូនវីដេអូមិនបានសម្រេច");
+
+        pollStatus(data.job_id);
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    function pollStatus(jobId) {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`/status/${jobId}`);
+          const job = await res.json();
+
+          if (job.progress !== undefined) {
+            progressFill.style.width = job.progress + "%";
+            progressPercent.textContent = job.progress + "%";
+          }
+          if (job.message) statusText.textContent = job.message;
+
+          if (job.status === "completed") {
+            clearInterval(pollTimer);
+            submitBtn.disabled = false;
+            progressBox.style.display = "none";
+            previewBox.style.display = "block";
+
+            resultVideo.src = job.video_url;
+            downloadBtn.href = job.video_url;
+            transcriptText.value = job.transcript || "";
+          } else if (job.status === "error") {
+            clearInterval(pollTimer);
+            showError(job.message || "មានបញ្ហាក្នុងពេលដំណើរការ");
+          }
+        } catch (err) {
+        }
+      }, 2500);
+    }
+
+    function showError(msg) {
+      submitBtn.disabled = false;
+      progressBox.style.display = "none";
+      errorBox.textContent = msg;
+      errorBox.style.display = "block";
+    }
+
+    retryBtn.addEventListener("click", () => {
+      previewBox.style.display = "none";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  </script>
+</body>
+  </html>
+  
