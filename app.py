@@ -220,7 +220,7 @@ def transcribe_and_translate_video(video_path: str) -> str:
 
 async def _generate_kh_tts(text: str, voice_name: str, out_mp3: str):
         clean_text = re.sub(r"\s+", " ", text).strip()
-            if not clean_text:
+ if not clean_text:
         clean_text = "គ្មានអត្ថបទសម្រាប់អានទេ។"
  try:
     communicate = edge_tts.Communicate(clean_text, voice_name)
