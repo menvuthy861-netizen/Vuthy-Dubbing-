@@ -8,6 +8,7 @@ from werkzeug.utils import secure_filename
 from google import genai
 import edge_tts
 from gtts import gTTS
+import asyncio
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
 
