@@ -219,17 +219,37 @@ def transcribe_and_translate_video(video_path: str) -> str:
 
 
 async def _generate_kh_tts(text: str, voice_name: str, out_mp3: str):
-        clean_text = re.sub(r"\s+", " ", text).strip()
-   if not clean_text:
-        clean_text = "គ្មានអត្ថបទសម្រាប់អានទេ។"
- try:
-    communicate = edge_tts.Communicate(clean_text, voice_name)
+        clean_text = re.sub(r"\s+", " ", (text or "")).strip()
+        if not clean_text:
+            clean_text = "គ្មានអត្ថបទសម្រាប់អានទេ។"
 
-    await communicate.save(out_mp3)
-except Exception as e:
-              print("EDGE_TTS_FALLBACK_TO_GTTS:",e)
-       tts = gTTS(text=clean_text, lang="km")
-              tts.save(out_mp3
+        chosen_voice = (voice_name or "").strip()
+        if chosen_voice not in ("km-KH-SreymomNeural", "km-KH-PisethNeural"):
+            chosen_voice = "km-KH-SreymomNeural"
+
+        try:
+            communicate = edge_tts.Communicate(clean_text, chosen_voice)
+            await communicate.save(out_mp3)
+            return out_mp3
+        except Exception as e:
+            print("EDGE_TTS_FALLBACK_TO_GTTS:", e)
+            try:
+                tts = gTTS(text=clean_text, lang="km")
+                tts.save(out_mp3)
+                return out_mp3
+            except Exception as gtts_err:
+                print("GTTS_ERROR:", gtts_err)
+                raise
+                
+   
+        
+ 
+    
+
+ 
+        
+       
+              
 
 def generate_kh_voice(kh_text: str, voice_choice: str, out_mp3: str) -> None:
     voice_name = VOICE_MAP.get(voice_choice, "km-KM-PisethNeural")
