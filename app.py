@@ -222,14 +222,14 @@ async def _generate_kh_tts(text: str, voice_name: str, out_mp3: str) -> None:
     clean_text = re.sub(r"\s+", " ", text).strip()
     if not clean_text:
         clean_text = "គ្មានអត្ថបទសម្រាប់អានទេ។"
-        try:
-            communicate = edge_tts.Communicate(clean_text, voice_name)
+ try:
+    communicate = edge_tts.Communicate(clean_text, voice_name)
 
     await communicate.save(out_mp3)
-     except Exception as e:
-        print("EDGE_TTS_FALLBACK_TO_GTTS:",e)
+except Exception as e:
+              print("EDGE_TTS_FALLBACK_TO_GTTS:",e)
         tts = gTTS(text=clean_text, lang="km")
-        tts.save(out_mp3
+    tts.save(out_mp3
 
 def generate_kh_voice(kh_text: str, voice_choice: str, out_mp3: str) -> None:
     voice_name = VOICE_MAP.get(voice_choice, "km-KM-PisethNeural")
