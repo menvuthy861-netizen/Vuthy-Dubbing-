@@ -55,7 +55,7 @@ def clean_khmer_text(text: str) -> str:
 
 
 def generate_khmer_script_with_retry(audio_or_video_path: str) -> str:
-    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    models_to_try = ["gemini-3.8-flash" , "gemini-3.8-flash"]
     prompt = (
         "សូមស្តាប់ការសន្ទនាក្នុងវីដេអូនេះ ហើយបកប្រែជាភាសាខ្មែរសម្រាប់អានបញ្ចូលសំឡេងរឿង។ "
         "លក្ខខណ្ឌតឹងរ៉ឹង៖ "
