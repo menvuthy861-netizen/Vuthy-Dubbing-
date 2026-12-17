@@ -1,396 +1,319 @@
+
 import os
-import re
-import time
-import glob
 import uuid
+import json
+import re
+import subprocess
+import threading
+import time
 import shutil
 import asyncio
-import threading
-import subprocess
-from flask import Flask, request, render_template, jsonify, send_from_directory
+from pathlib import Path
+
+from flask import Flask, request, jsonify, render_template, send_from_directory
 from werkzeug.utils import secure_filename
 from google import genai
+from google.genai import types
 import edge_tts
-from gtts import gTTS
+
+ROOT = Path(__file__).parent
+WORK = Path(os.getenv("WORK_DIR", "/tmp/vuthy-khmer-dub"))
+UPLOAD = WORK / "uploads"
+OUT = WORK / "outputs"
+
+UPLOAD.mkdir(parents=True, exist_ok=True)
+OUT.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
 
-UPLOAD_FOLDER = "/tmp/uploads"
-OUTPUT_FOLDER = "/tmp/outputs"
-WORK_FOLDER = "/tmp/work"
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-os.makedirs(OUTPUT_FOLDER, exist_ok=True)
-os.makedirs(WORK_FOLDER, exist_ok=True)
-
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+KEY = os.getenv("GEMINI_API_KEY")
 JOBS = {}
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else genai.Client()
+EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 
 
-@app.errorhandler(413)
-def file_too_large(e):
-    return jsonify({"error": "ទំហំវីដេអូធំពេក (លើសពី 250MB)។ សូមជ្រើសរើសវីដេអូដែលតូចជាងនេះ។"}), 413
+def cmd(args):
+    p = subprocess.run(args, capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError((p.stderr or "FFmpeg error")[-1600:])
+    return p.stdout
 
 
-def clean_khmer_text(text: str) -> str:
-    if not text:
-        return ""
-    prefixes = [
-        r"^មិនអីទេ[៖:,\s]*",
-        r"^បាទ[៖:,\s]*",
-        r"^ចាស[៖:,\s]*",
-        r"^នេះជាការបកប្រែ.*?[៖:\n]",
-        r"^ខាងក្រោមនេះគឺជា.*?[៖:\n]",
-        r"^Here is.*?[:\n]",
-    ]
-    cleaned = text.strip()
-    for p in prefixes:
-        cleaned = re.sub(p, "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
-
-    cleaned = re.sub(r"[^\u1780-\u17FF0-9\s.,!?៖។៕ៗ«»\"'()\-]", "", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned
-
-
-def generate_khmer_script_with_retry(audio_or_video_path: str) -> str:
-    models_to_try = ["gemini-3.8-flash" , "gemini-3.8-flash"]
-    prompt = (
-        "សូមស្តាប់ការសន្ទនាក្នុងវីដេអូនេះ ហើយបកប្រែជាភាសាខ្មែរសម្រាប់អានបញ្ចូលសំឡេងរឿង។ "
-        "លក្ខខណ្ឌតឹងរ៉ឹង៖ "
-        "១. សរសេរតែអត្ថបទបកប្រែភាសាខ្មែរសុទ្ធប៉ុណ្ណោះ។ "
-        "២. ហាមដាក់ឃ្លានាំមុខ ឬឃ្លាបញ្ចប់ (ដូចជា មិនអីទេ, នេះជាការបកប្រែ...) ជាដាច់ខាត។ "
-        "៣. ហាមដាក់អក្សរចិន អក្សរអង់គ្លេស ឬសញ្ញា * # ក្នុងអត្ថបទ។ "
-        "៤. ប្រើពាក្យពេចន៍ធម្មជាតិ ងាយស្តាប់ ដូចអ្នកបញ្ចូលសំឡេងរឿងភាគខ្មែរ។"
-    )
-
-    last_error = None
-    uploaded_file = None
+def worker(jid, src, dst, voice_mode):
     try:
-        uploaded_file = client.files.upload(file=audio_or_video_path)
-        for _ in range(20):
-            file_info = client.files.get(name=uploaded_file.name)
-            state_raw = getattr(file_info, "state", "")
-            state_str = getattr(state_raw, "name", str(state_raw)).upper()
-            if "ACTIVE" in state_str:
-                break
-            if "FAILED" in state_str:
-                raise RuntimeError("Gemini មិនអាចអានឯកសារវីដេអូផ្នែកនេះបានទេ។")
-            time.sleep(1)
+        if not KEY:
+            raise RuntimeError("សូមកំណត់ GEMINI_API_KEY នៅលើ Server ជាមុនសិន។")
 
-        for model_name in models_to_try:
-            for attempt in range(3):
-                try:
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=[uploaded_file, prompt],
-                    )
-                    raw_text = getattr(response, "text", None) or ""
-                    return clean_khmer_text(raw_text)
-                except Exception as e:
-                    last_error = e
-                    err_str = str(e)
-                    if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
-                        time.sleep(2 * (attempt + 1))
-                        continue
-                    else:
-                        break
-        raise last_error or RuntimeError("មិនអាចបកប្រែបានទេ")
-    finally:
-        if uploaded_file:
-            try:
-                client.files.delete(name=uploaded_file.name)
-            except Exception:
-                pass
+        if not shutil.which("ffmpeg"):
+            raise RuntimeError("Server ត្រូវដំឡើង FFmpeg ជាមុន។")
 
-
-async def _edge_tts_save(text: str, voice: str, out_mp3: str):
-    communicate = edge_tts.Communicate(text, voice)
-    await communicate.save(out_mp3)
-
-
-def synthesize_khmer_voice(text: str, voice_choice: str, out_mp3: str):
-    if not text.strip():
-        subprocess.run(
-            ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "1", out_mp3],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        JOBS[jid].update(
+            progress=5,
+            message="កំពុងដកសំឡេងពីវីដេអូ..."
         )
-        return
 
-    voice_map = {
-        "female": "km-KH-SreymomNeural",
-        "male": "km-KH-PisethNeural",
-    }
-    selected_voice = voice_map.get(voice_choice, "km-KH-SreymomNeural")
+        wav = WORK / f"{jid}.wav"
 
-    try:
-        asyncio.run(_edge_tts_save(text, selected_voice, out_mp3))
-    except Exception:
-        tts = gTTS(text=text, lang="km")
-        tts.save(out_mp3)
+        cmd([
+            "ffmpeg", "-y", "-i", str(src),
+            "-vn", "-ac", "1", "-ar", "16000",
+            "-c:a", "pcm_s16le", str(wav)
+        ])
 
+        JOBS[jid].update(
+            progress=15,
+            message="Gemini កំពុងស្គាល់ និងបកប្រែភាសាចិន..."
+        )
 
-def get_media_duration(file_path: str) -> float:
-    cmd = [
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", file_path
-    ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    try:
-        return float(res.stdout.strip())
-    except Exception:
-        return 0.0
+        client = genai.Client(api_key=KEY)
+        af = client.files.upload(
+            file=str(wav),
+            config={"mime_type": "audio/wav"}
+        )
 
+        for _ in range(60):
+            state = getattr(
+                getattr(af, "state", None),
+                "name",
+                "ACTIVE"
+            )
 
-def process_video_job(job_id: str, input_path: str, voice_choice: str, orig_volume: float):
-    job_work_dir = os.path.join(WORK_FOLDER, job_id)
-    os.makedirs(job_work_dir, exist_ok=True)
-    output_filename = f"khmer_dubbed_{job_id}.mp4"
-    final_output_path = os.path.join(OUTPUT_FOLDER, output_filename)
+            if "FAILED" in state:
+                raise RuntimeError("Gemini មិនអាចអានសំឡេងបានទេ។")
 
-    try:
-        JOBS[job_id]["status"] = "processing"
-        JOBS[job_id]["progress"] = 5
-        JOBS[job_id]["message"] = "កំពុងពិនិត្យ និងបំបែកវីដេអូជាផ្នែកខ្លីៗ..."
+            if "PROCESSING" not in state:
+                break
 
-        chunk_pattern = os.path.join(job_work_dir, "chunk_%03d.mp4")
-        split_cmd = [
-            "ffmpeg", "-y", "-i", input_path,
-            "-c", "copy",
-            "-f", "segment",
-            "-segment_time", "20",
-            "-reset_timestamps", "1",
-            chunk_pattern,
-        ]
-        split_res = subprocess.run(split_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if split_res.returncode != 0:
-            fallback_split_cmd = [
-                "ffmpeg", "-y", "-i", input_path,
-                "-c:v", "libx264", "-preset", "ultrafast",
-                "-c:a", "aac", "-b:a", "128k",
-                "-f", "segment",
-                "-segment_time", "20",
-                chunk_pattern,
-            ]
-            split_res = subprocess.run(fallback_split_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(2)
+            af = client.files.get(name=af.name)
 
-            
-            
-            
-            
-            
-        
-        
-        if split_res.returncode != 0:
-            raise RuntimeError("មិនអាចអាន ឬកាត់វីដេអូនេះបានទេ។ សូមសាកល្បងវីដេអូ MP4 ផ្សេង។")
+        prompt = """
+ស្តាប់សំឡេងចិន ហើយបកប្រែជាខ្មែរនិយាយធម្មជាតិ។
+ត្រឡប់តែ JSON តាមទម្រង់៖
 
-        chunks = sorted(glob.glob(os.path.join(job_work_dir, "chunk_*.mp4")))
-        total_chunks = len(chunks)
-        if total_chunks == 0:
-            raise RuntimeError("រកមិនឃើញផ្នែកវីដេអូបន្ទាប់ពីកាត់ទេ។")
+{"segments":[
+{"start":0.0,"end":2.0,"speaker":"A",
+"gender":"male","zh":"中文","km":"អត្ថបទខ្មែរ"}
+]}
 
-        dubbed_chunks = []
-        full_khmer_transcript = []
+ដាក់គ្រប់ប្រយោគតាមលំដាប់ពេលវេលា។
+start/end គិតជាវិនាទី។
+កំណត់ speaker A/B/C ឲ្យថេរតាមតួអង្គ។
+gender មានតែ male ឬ female។
+កុំដាក់តន្ត្រី ឬសំឡេងបែបផែន។
+កុំសរសេរអ្វីក្រៅ JSON។
+"""
 
-        from concurrent.futures import ThreadPoolExecutor, as_completed
+        res = client.models.generate_content(
+            model=MODEL,
+            contents=[af, prompt],
+            config=types.GenerateContentConfig(
+                temperature=0.1,
+                response_mime_type="application/json"
+            )
+        )
 
-        def _process_one_chunk(args):
-            idx, chunk_path = args
-            
-            base_pct = 10 + int((idx / total_chunks) * 75)
-            JOBS[job_id]["progress"] = base_pct
-            JOBS[job_id]["message"] = f"កំពុងបកប្រែផ្នែកទី {idx + 1}/{total_chunks}..."
+        txt = re.sub(
+            r"^```(?:json)?\s*|\s*```$",
+            "",
+            res.text.strip(),
+            flags=re.I
+        )
 
-            khmer_text = generate_khmer_script_with_retry(chunk_path) or ""
-            tts_path = os.path.join(job_work_dir, f"tts_{idx:04d}.mp3")
-            if khmer_text.strip():
-                synthesize_khmer_voice(khmer_text, tts_path, voice_choice)
+        data = json.loads(
+            txt[txt.find("{"):txt.rfind("}") + 1]
+        )
 
-            vid_dur = get_media_duration(chunk_path)
-            tts_dur = get_media_duration(tts_path) if os.path.exists(tts_path) else 0
-            dubbed_chunk_path = os.path.join(job_work_dir, f"dubbed_{idx:04d}.mp4")
+        segs = data.get("segments", [])
 
-            atempo_filter = "anull"
-            if vid_dur > 0 and tts_dur > vid_dur * 1.05:
-                speed = min(tts_dur / vid_dur, 1.35)
-                atempo_filter = f"atempo={speed:.2f}"
+        if not segs:
+            raise RuntimeError("មិនរកឃើញសន្ទនាសម្រាប់បកប្រែទេ។")
 
-            mix_cmd = [
-                "ffmpeg", "-y",
-                "-i", chunk_path,
-                "-i", tts_path,
-                "-filter_complex",
-                f"[0:a]volume={orig_volume}[orig];[1:a]{atempo_filter},volume=1.0[dub];[orig][dub]amix=inputs=2:duration=first[aout]",
-                "-map", "0:v", "-map", "[aout]",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-                dubbed_chunk_path
-            ]
-            mix_res = subprocess.run(mix_cmd, capture_output=True, text=True)
-            if mix_res.returncode != 0:
-                fallback_cmd = [
-                    "ffmpeg", "-y",
-                    "-i", chunk_path,
-                    "-i", tts_path,
-                    "-map", "0:v", "-map", "1:a",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-                    dubbed_chunk_path
-                ]
-                subprocess.run(fallback_cmd, check=True, capture_output=True, text=True)
+        voices = {
+            "male": "km-KH-PisethNeural",
+            "female": "km-KH-SreymomNeural"
+        }
 
-            return idx, khmer_text, dubbed_chunk_path
+        pieces = []
 
-        results = [None] * total_chunks
-        with ThreadPoolExecutor(max_workers=min(3, total_chunks)) as executor:
-            futures = [executor.submit(_process_one_chunk, (idx, p)) for idx, p in enumerate(chunks)]
-            for fut in as_completed(futures):
-                idx, khmer_text, dubbed_chunk_path = fut.result()
-                results[idx] = (khmer_text, dubbed_chunk_path)
+        JOBS[jid].update(
+            progress=35,
+            message=f"រកឃើញ {len(segs)} ប្រយោគ។ កំពុងបង្កើតសំឡេងខ្មែរ..."
+        )
 
-        for khmer_text, dubbed_chunk_path in results:
-            if khmer_text:
-                full_khmer_transcript.append(khmer_text)
-            dubbed_chunks.append(dubbed_chunk_paargs    
-            
-            
-            
+        for i, s in enumerate(segs):
+            text = str(s.get("km", "")).strip()
 
-            
-            
-                
+            if not text:
+                continue
 
-            
-            
+            gender = str(s.get("gender", "female")).lower()
+            voice = voices["male"] if gender == "male" else voices["female"]
 
-            
-            
+            if voice_mode in ("male", "female"):
+                voice = voices[voice_mode]
 
-            
-            
-            
+            mp3 = WORK / f"{jid}-{i}.mp3"
 
-            
-            
-                
-                
+            asyncio.run(
+                edge_tts.Communicate(text, voice).save(str(mp3))
+            )
 
-            
-                
-                
-                
-                
-                
-                
-                
-                
-            
-            
-            
-                
-                    
-                    
-                    
-                    
-                
-                
+            wavpart = WORK / f"{jid}-{i}.wav"
 
-            
+            cmd([
+                "ffmpeg", "-y", "-i", str(mp3),
+                "-ar", "48000", str(wavpart)
+            ])
 
-        JOBS[job_id]["progress"] = 90
-        JOBS[job_id]["message"] = "កំពុងផ្គុំវីដេអូ និងសំឡេងខ្មែរចូលគ្នា..."
+            pieces.append((
+                max(0, float(s.get("start", 0))),
+                wavpart
+            ))
 
-        concat_list_path = os.path.join(job_work_dir, "concat.txt")
-        with open(concat_list_path, "w", encoding="utf-8") as f:
-            for dc in dubbed_chunks:
-                safe_dc = dc.replace("'", "'\\''")
-                f.write(f"file '{safe_dc}'\n")
+            JOBS[jid].update(
+                progress=35 + int(43 * (i + 1) / len(segs)),
+                message=f"បង្កើតសំឡេងខ្មែរ {i+1}/{len(segs)}..."
+            )
 
-        concat_cmd = [
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
-            "-i", concat_list_path,
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
-            "-c:a", "aac", "-b:a", "128k",
-            final_output_path
-        ]
-        subprocess.run(concat_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not pieces:
+            raise RuntimeError("មិនមានសំឡេងខ្មែរដើម្បីបង្កើតទេ។")
 
-        JOBS[job_id]["progress"] = 100
-        JOBS[job_id]["status"] = "completed"
-        JOBS[job_id]["message"] = "បញ្ចូលសំឡេងខ្មែររួចរាល់ 100%!"
-        JOBS[job_id]["video_url"] = f"/outputs/{output_filename}"
-        JOBS[job_id]["transcript"] = "\n\n".join(full_khmer_transcript)
+        JOBS[jid].update(
+            progress=82,
+            message="កំពុងបញ្ចូលសំឡេង និងបម្លែងជា 720p..."
+        )
+
+        inputs = ["-i", str(src)]
+
+        for _, p in pieces:
+            inputs += ["-i", str(p)]
+
+        filters = []
+        labels = []
+
+        for n, (start, _) in enumerate(pieces, 1):
+            delay = int(start * 1000)
+            filters.append(
+                f"[{n}:a]adelay={delay}|{delay}[a{n}]"
+            )
+            labels.append(f"[a{n}]")
+
+        filters.append(
+            "".join(labels)
+            + f"amix=inputs={len(labels)}:duration=longest:normalize=0[dub]"
+        )
+
+        cmd([
+            "ffmpeg", "-y"
+        ] + inputs + [
+            "-filter_complex", ";".join(filters),
+            "-map", "0:v:0",
+            "-map", "[dub]",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-vf", "scale=-2:720",
+            "-c:a", "aac",
+            "-b:a", "128k",
+            "-shortest",
+            "-movflags", "+faststart",
+            str(dst)
+        ])
+
+        JOBS[jid].update(
+            status="done",
+            progress=100,
+            message="រួចរាល់! អាចទាញយក MP4 បាន។",
+            download=f"/download/{jid}"
+        )
 
     except Exception as e:
-        JOBS[job_id]["status"] = "error"
-        JOBS[job_id]["message"] = f"មានបញ្ហាក្នុងពេលដំណើរការ៖ {str(e)}"
+        JOBS[jid].update(
+            status="error",
+            message=str(e)
+        )
+
     finally:
         try:
-            if os.path.exists(input_path):
-                os.remove(input_path)
-            shutil.rmtree(job_work_dir, ignore_errors=True)
+            wav.unlink(missing_ok=True)
         except Exception:
             pass
 
 
-@app.route("/")
-def index():
+@app.get("/")
+def home():
     return render_template("index.html")
 
 
-@app.route("/start-dubbing", methods=["POST"])
-def start_dubbing():
-    if "video" not in request.files:
-        return jsonify({"error": "សូមជ្រើសរើសឯកសារវីដេអូជាមុនសិន"}), 400
+@app.post("/start")
+def start():
+    f = request.files.get("video")
 
-    file = request.files["video"]
-    if not file or file.filename == "":
-        return jsonify({"error": "មិនទាន់បានជ្រើសរើសឯកសារវីដេអូទេ"}), 400
+    if not f or not f.filename:
+        return jsonify(error="សូមជ្រើសរើសវីដេអូ។"), 400
 
-    voice_choice = request.form.get("voice", "female")
-    try:
-        orig_volume = float(request.form.get("orig_volume", "0.0"))
-    except ValueError:
-        orig_volume = 0.0
+    ext = Path(secure_filename(f.filename)).suffix.lower()
 
-    job_id = str(uuid.uuid4())[:8]
-    safe_name = secure_filename(file.filename) or f"video_{job_id}.mp4"
-    input_path = os.path.join(UPLOAD_FOLDER, f"{job_id}_{safe_name}")
-    file.save(input_path)
+    if ext not in EXTS:
+        return jsonify(
+            error="គាំទ្រ MP4, MOV, MKV, WEBM, AVI ប៉ុណ្ណោះ។"
+        ), 400
 
-    JOBS[job_id] = {
-        "status": "queued",
+    jid = uuid.uuid4().hex
+    src = UPLOAD / f"{jid}{ext}"
+    dst = OUT / f"{jid}.mp4"
+
+    f.save(src)
+
+    JOBS[jid] = {
+        "status": "running",
         "progress": 1,
-        "message": "កំពុងចាប់ផ្តើមដំណើរការ...",
-        "video_url": None,
-        "transcript": "",
+        "message": "ទទួលបានវីដេអូហើយ..."
     }
 
-    thread = threading.Thread(
-        target=process_video_job,
-        args=(job_id, input_path, voice_choice, orig_volume),
-        daemon=True,
+    threading.Thread(
+        target=worker,
+        args=(jid, src, dst, request.form.get("voice_mode", "auto")),
+        daemon=True
+    ).start()
+
+    return jsonify(job_id=jid)
+
+
+@app.get("/status/<jid>")
+def status(jid):
+    return jsonify(
+        JOBS.get(jid, {
+            "status": "error",
+            "message": "រកមិនឃើញការងារ។"
+        })
     )
-    thread.start()
-
-    return jsonify({"job_id": job_id})
 
 
-@app.route("/status/<job_id>")
-def job_status(job_id):
-    job = JOBS.get(job_id)
-    if not job:
-        return jsonify({"status": "error", "message": "រកមិនឃើញការងារនេះទេ"}), 404
-    return jsonify(job)
+@app.get("/download/<jid>")
+def download(jid):
+    p = OUT / f"{jid}.mp4"
+
+    if not p.exists():
+        return "មិនទាន់រួចរាល់", 404
+
+    return send_from_directory(
+        OUT,
+        p.name,
+        as_attachment=True,
+        download_name="Vuthy-Khmer-Dub-720p.mp4"
+    )
 
 
-@app.route("/outputs/<filename>")
-def serve_output(filename):
-    return send_from_directory(OUTPUT_FOLDER, filename)
+@app.errorhandler(413)
+def too_big(e):
+    return jsonify(error="ឯកសារលើស 500MB។"), 413
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
-    
+    app.run(
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", 5000))
+    )
