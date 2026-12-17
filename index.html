@@ -179,7 +179,8 @@
       <div class="field">
         <label for="videoInput">ជ្រើសរើសឯកសារវីដេអូ (MP4 / វីដេអូវែង)</label>
         <input id="videoInput" name="video" type="file" accept="video/*" required />
-        <div id="fileInfo" class="status-line"></div>
+        <div id="fileInfo" class="status-line"></div> <img src="{{ url_for('static', filename='banner-dub.png') }}" alt="Vuthy Khmer Dub" style="width:100%; max-height:200px; object-fit:cover; border-radius:10px; margin-top:10px; display:block;" />
+
       </div>
 
       <div class="row">
@@ -255,8 +256,9 @@
     <div id="resultBox" class="result">
       <div id="videoFrame" class="video-frame">
         <video id="outputVideo" controls></video>
-      </div>
-      <a id="downloadLink" class="download-btn" download="khmer_dubbed_3_8.mp4">ទាញយកវីដេអូ</a>
+        <a id="downloadLink" class="download-btn" download="vuthy_khmer_dub_full.mp4">ទាញយកវីដេអូ MP4 ពេញ</a>
+      
+      
     </div>
   </div>
 
@@ -355,6 +357,8 @@
         statusText.textContent = "កំពុងផ្គួបសំឡេងខ្មែរ និងរៀបចំវីដេអូ...";
 
         const url = URL.createObjectURL(blob);
+        downloadLink.setAttribute("download", "vuthy_khmer_dub_full.mp4");
+
         outputVideo.src = url;
         downloadLink.href = url;
         resultBox.style.display = "block";
