@@ -247,7 +247,9 @@ def home():
     return render_template("index.html")
 
 
+@app.post("/start-dubbing")
 @app.post("/start")
+
 def start():
     f = request.files.get("video")
 
