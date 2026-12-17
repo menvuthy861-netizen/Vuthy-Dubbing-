@@ -11,12 +11,34 @@
       background: #0f172a; color: #f8fafc;
       display: flex; justify-content: center;
     }
-    .container {
-      width: 100%; max-width: 540px;
-      background: #1e293b; border-radius: 16px;
-      padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);
-      border: 1px solid #334155;
+       .container {
+      position: relative;
+      width: 100%;
+      max-width: 540px;
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 20px;
+      border: 2px solid #00f5d4;
+      box-shadow: 0 0 12px #00f5d4, 0 0 28px #7b2cbf;
+      animation: neonPulse 2.5s infinite alternate;
     }
+
+    @keyframes neonPulse {
+      0% {
+        border-color: #00f5d4;
+        box-shadow: 0 0 10px #00f5d4, 0 0 22px rgba(0, 245, 212, 0.5);
+      }
+      100% {
+        border-color: #ff2a85;
+        box-shadow: 0 0 14px #ff2a85, 0 0 32px rgba(255, 42, 133, 0.65);
+      }
+    }
+ 
+      
+  
+      
+      
+    
     h1 { font-size: 20px; margin: 0 0 6px; color: #38bdf8; text-align: center; }
     p.subtitle { font-size: 13px; color: #94a3b8; text-align: center; margin: 0 0 18px; }
     .form-group { margin-bottom: 14px; }
