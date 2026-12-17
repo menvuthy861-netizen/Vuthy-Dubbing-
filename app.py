@@ -159,12 +159,31 @@ def process_video_job(job_id: str, input_path: str, voice_choice: str, orig_volu
         chunk_pattern = os.path.join(job_work_dir, "chunk_%03d.mp4")
         split_cmd = [
             "ffmpeg", "-y", "-i", input_path,
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
-            "-c:a", "aac", "-b:a", "128k",
-            "-f", "segment", "-segment_time", "120", "-reset_timestamps", "1",
-            chunk_pattern
+            "-c", "copy",
+            "-f", "segment",
+            "-segment_time", "20",
+            "-reset_timestamps", "1",
+            chunk_pattern,
         ]
-        split_res = subprocess.run(split_cmd, capture_output=True, text=True)
+        split_res = subprocess.run(split_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if split_res.returncode != 0:
+            fallback_split_cmd = [
+                "ffmpeg", "-y", "-i", input_path,
+                "-c:v", "libx264", "-preset", "ultrafast",
+                "-c:a", "aac", "-b:a", "128k",
+                "-f", "segment",
+                "-segment_time", "20",
+                chunk_pattern,
+            ]
+            split_res = subprocess.run(fallback_split_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            
+            
+            
+            
+            
+        
+        
         if split_res.returncode != 0:
             raise RuntimeError("មិនអាចអាន ឬកាត់វីដេអូនេះបានទេ។ សូមសាកល្បងវីដេអូ MP4 ផ្សេង។")
 
@@ -176,24 +195,23 @@ def process_video_job(job_id: str, input_path: str, voice_choice: str, orig_volu
         dubbed_chunks = []
         full_khmer_transcript = []
 
-        for idx, chunk_path in enumerate(chunks):
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        def _process_one_chunk(args):
+            idx, chunk_path = args
+            
             base_pct = 10 + int((idx / total_chunks) * 75)
             JOBS[job_id]["progress"] = base_pct
-            JOBS[job_id]["message"] = f"កំពុងបកប្រែផ្នែកទី {idx + 1}/{total_chunks} ទៅជាភាសាខ្មែរ..."
+            JOBS[job_id]["message"] = f"កំពុងបកប្រែផ្នែកទី {idx + 1}/{total_chunks}..."
 
-            khmer_text = generate_khmer_script_with_retry(chunk_path)
-            if khmer_text:
-                full_khmer_transcript.append(khmer_text)
-
-            JOBS[job_id]["progress"] = base_pct + max(1, int(35 / total_chunks))
-            JOBS[job_id]["message"] = f"កំពុងបង្កើតសំឡេងខ្មែរផ្នែកទី {idx + 1}/{total_chunks}..."
-
-            tts_path = os.path.join(job_work_dir, f"tts_{idx:03d}.mp3")
-            synthesize_khmer_voice(khmer_text, voice_choice, tts_path)
+            khmer_text = generate_khmer_script_with_retry(chunk_path) or ""
+            tts_path = os.path.join(job_work_dir, f"tts_{idx:04d}.mp3")
+            if khmer_text.strip():
+                synthesize_khmer_voice(khmer_text, tts_path, voice_choice)
 
             vid_dur = get_media_duration(chunk_path)
-            tts_dur = get_media_duration(tts_path)
-            dubbed_chunk_path = os.path.join(job_work_dir, f"dubbed_{idx:03d}.mp4")
+            tts_dur = get_media_duration(tts_path) if os.path.exists(tts_path) else 0
+            dubbed_chunk_path = os.path.join(job_work_dir, f"dubbed_{idx:04d}.mp4")
 
             atempo_filter = "anull"
             if vid_dur > 0 and tts_dur > vid_dur * 1.05:
@@ -205,7 +223,7 @@ def process_video_job(job_id: str, input_path: str, voice_choice: str, orig_volu
                 "-i", chunk_path,
                 "-i", tts_path,
                 "-filter_complex",
-                f"[0:a]volume={orig_volume}[orig];[1:a]{atempo_filter},volume=1.3[dub];[orig][dub]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                f"[0:a]volume={orig_volume}[orig];[1:a]{atempo_filter},volume=1.0[dub];[orig][dub]amix=inputs=2:duration=first[aout]",
                 "-map", "0:v", "-map", "[aout]",
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
                 dubbed_chunk_path
@@ -213,14 +231,72 @@ def process_video_job(job_id: str, input_path: str, voice_choice: str, orig_volu
             mix_res = subprocess.run(mix_cmd, capture_output=True, text=True)
             if mix_res.returncode != 0:
                 fallback_cmd = [
-                    "ffmpeg", "-y", "-i", chunk_path, "-i", tts_path,
+                    "ffmpeg", "-y",
+                    "-i", chunk_path,
+                    "-i", tts_path,
                     "-map", "0:v", "-map", "1:a",
-                    "-c:v", "copy", "-c:a", "aac", "-shortest",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
                     dubbed_chunk_path
                 ]
-                subprocess.run(fallback_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(fallback_cmd, check=True, capture_output=True, text=True)
 
-            dubbed_chunks.append(dubbed_chunk_path)
+            return idx, khmer_text, dubbed_chunk_path
+
+        results = [None] * total_chunks
+        with ThreadPoolExecutor(max_workers=min(3, total_chunks)) as executor:
+            futures = [executor.submit(_process_one_chunk, (idx, p)) for idx, p in enumerate(chunks)]
+            for fut in as_completed(futures):
+                idx, khmer_text, dubbed_chunk_path = fut.result()
+                results[idx] = (khmer_text, dubbed_chunk_path)
+
+        for khmer_text, dubbed_chunk_path in results:
+            if khmer_text:
+                full_khmer_transcript.append(khmer_text)
+            dubbed_chunks.append(dubbed_chunk_paargs    
+            
+            
+            
+
+            
+            
+                
+
+            
+            
+
+            
+            
+
+            
+            
+            
+
+            
+            
+                
+                
+
+            
+                
+                
+                
+                
+                
+                
+                
+                
+            
+            
+            
+                
+                    
+                    
+                    
+                    
+                
+                
+
+            
 
         JOBS[job_id]["progress"] = 90
         JOBS[job_id]["message"] = "កំពុងផ្គុំវីដេអូ និងសំឡេងខ្មែរចូលគ្នា..."
