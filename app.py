@@ -28,6 +28,7 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+
 KEY = os.getenv("GEMINI_API_KEY")
 JOBS = {}
 
