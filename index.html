@@ -1,1 +1,323 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vuthy Khmer Dub — Gemini 3.8</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --card: #101726;
+      --line: #23314d;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #22d3ee;
+      --pink: #ec4899;
+      --violet: #8b5cf6;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: radial-gradient(circle at top, #131d36, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 780px; margin: 0 auto; display: grid; gap: 14px; }
 
+    /* Animated neon flame/glow frame */
+    .neon-frame {
+      position: relative;
+      border-radius: 18px;
+      padding: 3px;
+      background: linear-gradient(120deg, var(--cyan), var(--pink), var(--violet), var(--cyan));
+      background-size: 300% 300%;
+      animation: fireBorder 3.2s linear infinite;
+      box-shadow: 0 0 22px rgba(34, 211, 238, 0.35), 0 0 36px rgba(236, 72, 153, 0.25);
+    }
+    @keyframes fireBorder {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+    .neon-inner {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .banner-box {
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      margin-bottom: 12px;
+      background: #090e1a;
+    }
+    .banner-box img {
+      display: block;
+      width: 100%;
+      max-height: 260px;
+      object-fit: cover;
+    }
+
+    .dropzone {
+      position: relative;
+      border: 2px dashed rgba(34, 211, 238, 0.65);
+      border-radius: 14px;
+      padding: 20px 14px;
+      text-align: center;
+      background: rgba(9, 14, 26, 0.85);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .dropzone:hover, .dropzone.drag {
+      transform: scale(1.01);
+      box-shadow: 0 0 24px rgba(34, 211, 238, 0.4), inset 0 0 18px rgba(236, 72, 153, 0.22);
+    }
+    .dropzone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(34, 211, 238, 0.16);
+      color: var(--cyan);
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      margin-bottom: 8px;
+    }
+    h1 { margin: 0 0 4px; font-size: 21px; }
+    .muted { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 5px; }
+    select, input[type="url"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0a101d;
+      color: var(--text);
+    }
+    .range-row { display: flex; justify-content: space-between; font-size: 13px; margin-top: 10px; }
+    input[type="range"] { width: 100%; accent-color: var(--cyan); }
+
+    .btn-row { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 14px; }
+    button, .download-btn {
+      display: block;
+      width: 100%;
+      text-align: center;
+      text-decoration: none;
+      padding: 13px 16px;
+      border: 0;
+      border-radius: 12px;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .btn-go {
+      background: linear-gradient(90deg, var(--cyan), var(--violet));
+      color: #050914;
+    }
+    .download-btn {
+      background: var(--green);
+      color: #052e16;
+      margin-top: 10px;
+    }
+
+    .bar {
+      height: 11px;
+      border-radius: 999px;
+      background: #0a101d;
+      border: 1px solid var(--line);
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .bar > div {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+      transition: width 0.25s ease;
+    }
+    video { width: 100%; border-radius: 12px; margin-top: 10px; background: #000; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="neon-frame">
+      <div class="neon-inner">
+        <div class="badge">GEMINI 3.8 • TURBO DUBBER</div>
+        <h1>Vuthy Khmer Dub</h1>
+        <p class="muted">បកប្រែច្បាស់ ល្បឿនលឿនបំផុត មានសំឡេងប្រុស/ស្រី និងទាញយក MP4 ភ្លាម</p>
+
+        <div class="banner-box" id="bannerBox">
+          <img
+            src="assets/vuthy-dub-banner.png"
+            alt="Vuthy Khmer Dub Banner"
+            onload="this.style.display='block'"
+            onerror="document.getElementById('bannerBox').style.display='none'"
+          />
+        </div>
+
+        <form id="dubForm">
+          <div class="dropzone" id="dropzone">
+            <input id="videoFile" name="video" type="file" accept="video/*" />
+            <div><strong>ចុច ឬអូសដាក់វីដេអូនៅទីនេះ</strong></div>
+            <div class="muted" id="fileLabel">គាំទ្រ MP4 / MOV • ស៊ុមភ្លើង Neon ស្វ័យប្រវត្តិ</div>
+          </div>
+
+          <div class="grid2">
+            <div>
+              <label for="modelId">ម៉ូដែល AI</label>
+              <select id="modelId" name="model">
+                <option value="gemini-3.8-flash" selected>gemini-3.8-flash (លឿន & ច្បាស់)</option>
+              </select>
+            </div>
+            <div>
+              <label for="speedMode">ល្បឿនដំណើរការ</label>
+              <select id="speedMode" name="speed_mode">
+                <option value="ultra_fast" selected>លឿនបំផុត (Turbo Parallel)</option>
+                <option value="balanced">ច្បាស់ល្អ (Balanced)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div>
+              <label for="srcLang">ភាសាដើម</label>
+              <select id="srcLang" name="source_lang">
+                <option value="zh" selected>ចិន (Chinese)</option>
+                <option value="en">អង់គ្លេស (English)</option>
+                <option value="th">ថៃ (Thai)</option>
+              </select>
+            </div>
+            <div>
+              <label for="voiceType">ជម្រើសសំឡេងខ្មែរ</label>
+              <select id="voiceType" name="voice_gender">
+                <option value="dual" selected>ប្រុស + ស្រី (ស្វ័យប្រវត្តិតាមតួ)</option>
+                <option value="male">សំឡេងប្រុស (Male)</option>
+                <option value="female">សំឡេងស្រី (Female)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="range-row"><span>ល្បឿននិយាយ TTS</span><span id="tempoVal">1.15x</span></div>
+          <input id="tempo" name="voice_tempo" type="range" min="0.9" max="1.5" step="0.05" value="1.15" />
+
+          <div class="range-row"><span>កម្រិតភ្លេងផ្ទៃខាងក្រោយ (BGM)</span><span id="bgmVal">18%</span></div>
+          <input id="bgm" name="bgm_volume" type="range" min="0" max="100" value="18" />
+
+          <label style="margin-top:10px;" for="videoUrl">ឬ ដាក់ Link វីដេអូ (ស្រេចចិត្ត)</label>
+          <input id="videoUrl" name="url" type="url" placeholder="https://..." />
+
+          <div class="btn-row">
+            <button type="submit" class="btn-go" id="goBtn">ចាប់ផ្ដើមបកប្រែ & បញ្ចូលសំឡេង</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="neon-frame" id="resultFrame" style="display:none;">
+      <div class="neon-inner">
+        <div style="display:flex;justify-content:space-between;font-size:14px;">
+          <span id="statusText">កំពុងដំណើរការ...</span>
+          <span id="pctText">0%</span>
+        </div>
+        <div class="bar"><div id="pctBar"></div></div>
+        <video id="previewVideo" controls style="display:none;"></video>
+        <a id="downloadBtn" class="download-btn" href="#" download="dubbed_km.mp4" style="display:none;">
+          ទាញយកវីដេអូដែលបកប្រែរួច (MP4)
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById("videoFile");
+    const fileLabel = document.getElementById("fileLabel");
+    const dropzone = document.getElementById("dropzone");
+    const tempo = document.getElementById("tempo");
+    const bgm = document.getElementById("bgm");
+    const tempoVal = document.getElementById("tempoVal");
+    const bgmVal = document.getElementById("bgmVal");
+    const form = document.getElementById("dubForm");
+    const goBtn = document.getElementById("goBtn");
+    const resultFrame = document.getElementById("resultFrame");
+    const statusText = document.getElementById("statusText");
+    const pctText = document.getElementById("pctText");
+    const pctBar = document.getElementById("pctBar");
+    const previewVideo = document.getElementById("previewVideo");
+    const downloadBtn = document.getElementById("downloadBtn");
+
+    tempo.oninput = () => (tempoVal.textContent = `${Number(tempo.value).toFixed(2)}x`);
+    bgm.oninput = () => (bgmVal.textContent = `${bgm.value}%`);
+
+    fileInput.onchange = () => {
+      const f = fileInput.files[0];
+      if (f) fileLabel.textContent = `${f.name} (${(f.size / 1048576).toFixed(1)} MB)`;
+    };
+
+    ["dragenter", "dragover"].forEach(ev => {
+      dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add("drag"); });
+    });
+    ["dragleave", "drop"].forEach(ev => {
+      dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove("drag"); });
+    });
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+      const url = document.getElementById("videoUrl").value.trim();
+      if (!file && !url) {
+        alert("សូមជ្រើសរើសវីដេអូ ឬដាក់ Link ជាមុន។");
+        return;
+      }
+
+      const fd = new FormData(form);
+      goBtn.disabled = true;
+      resultFrame.style.display = "block";
+      previewVideo.style.display = "none";
+      downloadBtn.style.display = "none";
+      statusText.textContent = "កំពុងផ្ញើទៅកាន់ gemini-3.8-flash...";
+      pctBar.style.width = "10%";
+      pctText.textContent = "10%";
+
+      try {
+        const res = await fetch("/api/jobs", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok || !data.job_id) throw new Error(data.error || "បង្កើត job មិនបាន");
+
+        const timer = setInterval(async () => {
+          const r = await fetch(`/api/jobs/${encodeURIComponent(data.job_id)}`);
+          const j = await r.json();
+          const p = Number(j.progress || 0);
+          statusText.textContent = j.stage || j.status;
+          pctText.textContent = `${p}%`;
+          pctBar.style.width = `${p}%`;
+
+          if (j.status === "completed" && j.download_url) {
+            clearInterval(timer);
+            goBtn.disabled = false;
+            previewVideo.src = j.download_url;
+            previewVideo.style.display = "block";
+            downloadBtn.href = j.download_url;
+            downloadBtn.style.display = "block";
+          } else if (j.status === "failed") {
+            clearInterval(timer);
+            goBtn.disabled = false;
+            statusText.textContent = j.error || "បរាជ័យ";
+          }
+        }, 1500);
+      } catch (err) {
+        goBtn.disabled = false;
+        statusText.textContent = err.message;
+      }
+    };
+  </script>
+</body>
+</html>
